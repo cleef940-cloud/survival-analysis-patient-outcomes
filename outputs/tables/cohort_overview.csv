@@ -1,0 +1,10 @@
+"characteristic","value"
+"Patients",228
+"Deaths",165
+"Censored",63
+"Median follow-up (days)",255.5
+"Minimum follow-up (days)",5
+"Maximum follow-up (days)",1022
+"Median age (years)",63
+"Male",138
+"Female",90

@@ -1,0 +1,2 @@
+"global_ph_p","n_terms_p_lt_0_05","violating_terms","ph_assumption_supported","remedy","concordance","n_influence_flagged","max_abs_dfbeta","sex_ph_p"
+0.359245587959326,0,"",TRUE,"No proportional-hazards violation was detected at the 5% level. The primary Cox model is retained.",0.646882352941176,0,0.0922729971161382,0.0863620698150916

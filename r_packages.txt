@@ -1,0 +1,18 @@
+# R packages required to reproduce this project.
+# Install with: Rscript packages.R
+#
+# survival     Kaplan-Meier, log-rank, Cox models, and the lung teaching dataset
+# survminer    Survival curves with risk tables and model diagnostic plots
+# tidyverse    Data preparation, summaries, and ggplot2 figures
+# broom        Tidying of model output into tables
+# knitr        Report tables and R Markdown knitting
+#
+# Optional: gtsummary can format tables, but it is not required. The committed
+# tables are produced with dplyr, broom, and knitr so the pipeline stays
+# compatible with the R packages used to render the report.
+# rmarkdown    Rendering of research_report.Rmd to PDF
+# kableExtra   Formatted tables in the PDF report
+# scales       Axis and label formatting
+# patchwork    Combining exploratory figures
+#
+# Base R and recommended packages used directly: stats, utils, grDevices, graphics.

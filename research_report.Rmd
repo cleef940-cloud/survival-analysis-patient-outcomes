@@ -1,0 +1,423 @@
+---
+title: "Survival Analysis and Predictors of Health Outcomes"
+subtitle: "Kaplan-Meier estimation and Cox regression in the NCCTG lung cancer teaching cohort"
+author: "Biostatistics portfolio project"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  pdf_document:
+    toc: true
+    number_sections: true
+    fig_caption: true
+    latex_engine: pdflatex
+    keep_tex: false
+geometry: margin=1in
+fontsize: 11pt
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{float}
+  - \usepackage{caption}
+  - \captionsetup{font=small,labelfont=bf}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  message = FALSE,
+  warning = FALSE,
+  fig.align = "center",
+  out.width = "92%"
+)
+
+needed <- c(
+  "data/lung_analysis.rds",
+  "outputs/tables/km_overall_summary.csv",
+  "outputs/tables/cox_multivariable.csv",
+  "outputs/tables/cox_zph_schoenfeld.csv",
+  "outputs/tables/diagnostics_decision.csv"
+)
+missing <- needed[!file.exists(needed)]
+if (length(missing) > 0) {
+  stop(
+    "Render the report after the analysis scripts. Missing: ",
+    paste(missing, collapse = ", ")
+  )
+}
+
+library(knitr)
+library(dplyr)
+library(readr)
+
+fmt_p <- function(p) {
+  ifelse(is.na(p), NA_character_, ifelse(p < 0.001, "<0.001", sprintf("%.3f", p)))
+}
+# For prose: "p < 0.001" or "p = 0.167".
+fmt_p_phrase <- function(p) {
+  ifelse(is.na(p), NA_character_, ifelse(p < 0.001, "< 0.001", paste0("= ", sprintf("%.3f", p))))
+}
+show_table <- function(x, caption) {
+  # Emit LaTeX directly so pandoc does not turn short tables into longtables
+  # that leave a repeated header on the following page.
+  knitr::kable(
+    x,
+    format = "latex",
+    booktabs = TRUE,
+    caption = caption,
+    longtable = FALSE,
+    row.names = FALSE
+  )
+}
+fmt_num <- function(x, digits = 1) sprintf(paste0("%.", digits, "f"), x)
+fmt_hr <- function(hr, low, high) sprintf("%.2f (%.2f--%.2f)", hr, low, high)
+
+prep <- readRDS("outputs/models/prep_summary.rds")
+km_overall <- read_csv("outputs/tables/km_overall_summary.csv", show_col_types = FALSE)
+km_sex <- read_csv("outputs/tables/km_by_sex.csv", show_col_types = FALSE)
+km_ecog <- read_csv("outputs/tables/km_by_ecog.csv", show_col_types = FALSE)
+km_age <- read_csv("outputs/tables/km_by_age_group.csv", show_col_types = FALSE)
+logrank <- read_csv("outputs/tables/logrank_tests.csv", show_col_types = FALSE)
+table1 <- read_csv("outputs/tables/table1_report.csv", show_col_types = FALSE)
+missing_audit <- read_csv("outputs/tables/missing_data_audit.csv", show_col_types = FALSE)
+cohort_flow <- read_csv("outputs/tables/cohort_flow.csv", show_col_types = FALSE)
+uni <- read_csv("outputs/tables/cox_univariable.csv", show_col_types = FALSE)
+multi <- read_csv("outputs/tables/cox_multivariable.csv", show_col_types = FALSE)
+cox_report <- read_csv("outputs/tables/cox_report_table.csv", show_col_types = FALSE)
+fit_sum <- read_csv("outputs/tables/cox_model_fit_summary.csv", show_col_types = FALSE)
+sens <- read_csv("outputs/tables/cox_sensitivity_karno.csv", show_col_types = FALSE)
+zph <- read_csv("outputs/tables/cox_zph_schoenfeld.csv", show_col_types = FALSE)
+conc <- read_csv("outputs/tables/cox_concordance.csv", show_col_types = FALSE)
+decision <- read_csv("outputs/tables/diagnostics_decision.csv", show_col_types = FALSE)
+alt <- read_csv("outputs/tables/cox_ph_alternatives.csv", show_col_types = FALSE)
+sex_strat_ecog2 <- alt[alt$model == "Stratified by sex" & alt$term == "ecog_groupECOG 2+", ]
+influence <- read_csv("outputs/tables/cox_influence_summary.csv", show_col_types = FALSE)
+comparison <- if (file.exists("outputs/tables/python_r_comparison.csv")) {
+  read_csv("outputs/tables/python_r_comparison.csv", show_col_types = FALSE)
+} else {
+  NULL
+}
+
+hr_row <- function(term) multi[multi$term == term, , drop = FALSE]
+sex_hr <- hr_row("sex_labelFemale")
+age_hr <- hr_row("age_10")
+ecog1_hr <- hr_row("ecog_groupECOG 1")
+ecog2_hr <- hr_row("ecog_groupECOG 2+")
+wt_hr <- hr_row("wt_loss_5")
+
+lr_sex <- logrank[logrank$comparison == "Sex (male vs female)", ]
+lr_ecog <- logrank[logrank$comparison == "ECOG group (0 vs 1 vs 2+)", ]
+lr_age <- logrank[logrank$comparison == "Age group (<60, 60-69, >=70)", ]
+
+km_sex_m <- km_sex[km_sex$group == "Male", ]
+km_sex_f <- km_sex[km_sex$group == "Female", ]
+```
+
+# Abstract
+
+**Background.** Time-to-event methods are central to epidemiological studies of mortality, including survival analysis of predictors of death. This portfolio analysis asks how selected patient characteristics relate to time until death.
+
+**Methods.** The public `lung` teaching dataset from the R `survival` package was analysed. The extract contains `r prep$n_raw` patients with advanced lung cancer from the North Central Cancer Treatment Group. It is a teaching dataset and is not Kenyan population data. Survival was estimated with the Kaplan-Meier method, overall and by sex, ECOG performance status, and age group. Groups were compared with log-rank tests. Associations with the hazard of death were estimated with univariable and multivariable Cox proportional hazards models. The primary multivariable model included age, sex, grouped ECOG score, and weight loss. Proportional hazards were assessed with Schoenfeld residuals and `cox.zph`. Functional form, influential observations, and concordance were also examined.
+
+**Results.** There were `r prep$n_deaths` deaths and `r prep$n_censored` censored observations. Median overall survival was `r km_overall$median_ci[1]` days. Survival differed by sex (log-rank p `r fmt_p_phrase(lr_sex$p_value)`) and by ECOG group (log-rank p `r fmt_p_phrase(lr_ecog$p_value)`). In the primary Cox model, the adjusted hazard ratio for female versus male sex was `r sex_hr$hr_ci` (p `r fmt_p_phrase(sex_hr$p_value)`), and for ECOG 2+ versus ECOG 0 it was `r ecog2_hr$hr_ci` (p `r fmt_p_phrase(ecog2_hr$p_value)`). The global Schoenfeld test p-value was `r fmt_p(decision$global_ph_p)`. Model concordance was `r fmt_num(conc$concordance, 3)`.
+
+**Conclusion.** In this teaching cohort, poorer performance status and male sex were associated with shorter survival. The analysis illustrates a complete survival-analysis workflow that is relevant to mortality modelling, while remaining specific to a public North American teaching dataset.
+
+# Introduction
+
+Survival analysis studies the time until a defined event, while allowing for right censoring when the event has not been observed by the end of follow-up. In health research the event is often death, and the scientific question is both descriptive and associational: how survival probability changes over time, whether that pattern differs between groups, and which patient characteristics are associated with the hazard of the event.
+
+These questions match the kind of work undertaken by the Center for Epidemiological Modelling and Analysis (CEMA) at the University of Nairobi. CEMA's statistical modelling programme uses survival analysis and predictive modelling to study mortality, including predictors of COVID-19 mortality in Kiambu County and factors associated with child mortality ([CEMA statistical modelling](https://cema-africa.uonbi.ac.ke/epidemiology-economics/statistical-modelling)). The present project is a methods demonstration aligned with that analytic tradition. It does not analyse CEMA data, Kenyan surveillance data, or county mortality records.
+
+## Research question
+
+How do selected patient characteristics relate to the time until death?
+
+The sub-questions are:
+
+1. How does survival probability change over follow-up time?
+2. Do survival patterns differ between patient groups defined by sex, ECOG performance status, and age group?
+3. Which characteristics are associated with survival time?
+4. Does the Cox model satisfy the proportional hazards assumption?
+
+# Methods
+
+## Data source and coding
+
+The data are the `lung` dataset distributed with the R package `survival` (Therneau). The observations come from a North Central Cancer Treatment Group study of advanced lung cancer (Loprinzi et al., 1994). The file is used here as a public teaching dataset. Results describe this cohort only.
+
+The outcome variables are:
+
+- `time`: follow-up time in days
+- `status`: 1 = censored, 2 = dead
+
+For analysis, an event indicator was created as `event = 1` when `status == 2` and `event = 0` when `status == 1`. Sex is coded 1 = male and 2 = female. ECOG performance status is the physician rating from 0 (asymptomatic) to 4 (bedbound). Higher Karnofsky scores indicate better function. Weight loss is recorded in pounds over the previous six months.
+
+## Missing data
+
+```{r missing-table, results='asis'}
+miss_show <- missing_audit |>
+  filter(variable %in% c("inst", "time", "status", "age", "sex", "ph.ecog",
+                         "ph.karno", "pat.karno", "meal.cal", "wt.loss")) |>
+  transmute(
+    Variable = variable,
+    Missing = n_missing,
+    `Percent missing` = pct_missing
+  )
+show_table(miss_show, "Missing values in the lung teaching dataset.")
+```
+
+Follow-up time, vital status, age, and sex were complete. One patient had missing physician ECOG score. Weight loss was missing for `r missing_audit$n_missing[missing_audit$variable == "wt.loss"]` patients, and meal calories were missing for `r missing_audit$n_missing[missing_audit$variable == "meal.cal"]` patients. Kaplan-Meier curves by ECOG excluded the patient with missing ECOG. The primary Cox model used complete cases for age, sex, ECOG, and weight loss (`r prep$n_cox_primary` patients; `r prep$n_cox_deaths` deaths). Meal calories were described but omitted from the primary model because of the extent of missingness. No imputation was performed. Complete-case analysis assumes that, given the variables in the model, the chance of being a complete case is unrelated to survival time; that assumption cannot be verified from these data alone.
+
+## Statistical analysis
+
+The Kaplan-Meier estimator was used to estimate the survival function. Median survival and 95% confidence intervals were taken from `survfit`, using log-log confidence intervals for the survival curve. Survival probabilities at 180, 365, and 730 days were also recorded. Curves were drawn with numbers at risk. Differences between groups were tested with the log-rank test. Age was grouped as under 60 years, 60--69 years, and 70 years or older. ECOG scores of 2 and 3 were combined as ECOG 2+ because higher scores were uncommon; no patient in this extract had ECOG 4.
+
+Cox proportional hazards models estimated hazard ratios and 95% confidence intervals, with Efron handling of tied event times. Univariable models were fitted for age, sex, age group, ECOG group, physician Karnofsky score, patient Karnofsky score, weight loss, and meal calories. Each univariable model used patients with the outcome and that covariate observed.
+
+The primary multivariable model was specified in advance on clinical grounds:
+
+$$
+h(t \mid X) = h_0(t)\exp(\beta_1 \mathrm{age}/10 + \beta_2 \mathrm{female} + \beta_3 \mathrm{ECOG\,1} + \beta_4 \mathrm{ECOG\,2+} + \beta_5 \mathrm{weight\,loss}/5).
+$$
+
+Age, sex, performance status, and weight loss are established prognostic factors in advanced lung cancer and correspond to the patient characteristics named in the research question. ECOG, physician Karnofsky score, and patient Karnofsky score measure overlapping function, so only ECOG entered the primary model. A sensitivity model replaced ECOG with physician Karnofsky score. Institution code was not treated as a patient characteristic. Automated stepwise selection was not used.
+
+Proportional hazards were examined with scaled Schoenfeld residuals and the Grambsch-Therneau test implemented in `cox.zph`, using a Kaplan-Meier time transform. A term-specific or global p-value below 0.05 was treated as evidence against proportional hazards. The analysis plan was to retain the primary model if no violation was detected, to stratify on a categorical covariate that violated the assumption, and to add a log-time interaction if a continuous covariate violated the assumption. Stratified and time-interaction models were estimated in all cases so that the comparison remained available.
+
+Functional form of age and weight loss was assessed by plotting martingale residuals from models that omitted the covariate against the covariate, with a loess smooth. Influence was screened with dfbeta residuals, flagging absolute values larger than $2/\sqrt{n}$. Flagged patients were reviewed and retained in the primary complete-case model. Discrimination was summarised by Harrell's concordance.
+
+Analyses were conducted in R with `survival`, `survminer`, and `tidyverse`. A secondary implementation in Python, using `lifelines`, refitted the overall Kaplan-Meier estimator and the primary Cox model from the prepared analysis file.
+
+# Results
+
+## Cohort
+
+The teaching extract contains `r prep$n_raw` patients, of whom `r prep$n_male` were male and `r prep$n_female` were female. There were `r prep$n_deaths` deaths (`r fmt_num(100 * prep$n_deaths / prep$n_raw, 1)`%) and `r prep$n_censored` censored observations. Median observed follow-up was `r prep$median_followup_days` days, and the longest follow-up was `r prep$max_followup_days` days.
+
+```{r table1, results='asis'}
+knitr::kable(
+  table1,
+  format = "latex",
+  booktabs = TRUE,
+  longtable = FALSE,
+  row.names = FALSE,
+  col.names = c("Characteristic", "Overall", "Male", "Female"),
+  caption = "Baseline characteristics of the lung cancer teaching cohort, overall and by sex."
+)
+```
+
+```{r fig-eda, fig.cap="Exploratory summaries of follow-up, missingness, age, and ECOG performance status."}
+knitr::include_graphics("outputs/figures/eda_overview_panel.png")
+```
+
+## Survival over follow-up
+
+The overall Kaplan-Meier curve declined steadily over the first two years. Median survival was `r km_overall$median_ci[1]` days. Estimated survival was `r sprintf('%.1f%% (%.1f--%.1f)', 100*km_overall$surv_180, 100*km_overall$surv_180_lcl, 100*km_overall$surv_180_ucl)` at 180 days, `r sprintf('%.1f%% (%.1f--%.1f)', 100*km_overall$surv_365, 100*km_overall$surv_365_lcl, 100*km_overall$surv_365_ucl)` at 365 days, and `r sprintf('%.1f%% (%.1f--%.1f)', 100*km_overall$surv_730, 100*km_overall$surv_730_lcl, 100*km_overall$surv_730_ucl)` at 730 days. The confidence interval widens later in follow-up, when fewer patients remain at risk.
+
+```{r fig-km-overall, fig.cap="Overall Kaplan-Meier survival curve with 95% confidence interval and numbers at risk."}
+knitr::include_graphics("outputs/figures/km_overall.png")
+```
+
+## Survival by patient group
+
+```{r km-group-tables, results='asis'}
+sex_show <- km_sex |>
+  transmute(Group = group, N = n, Deaths = events, `Median survival, days (95% CI)` = median_ci,
+            `1-year survival` = surv_365_pct)
+ecog_show <- km_ecog |>
+  transmute(Group = group, N = n, Deaths = events, `Median survival, days (95% CI)` = median_ci,
+            `1-year survival` = surv_365_pct)
+age_show <- km_age |>
+  transmute(Group = group, N = n, Deaths = events, `Median survival, days (95% CI)` = median_ci,
+            `1-year survival` = surv_365_pct)
+cat(knitr::kable(sex_show, format = "latex", booktabs = TRUE, longtable = FALSE, row.names = FALSE, caption = "Kaplan-Meier summary by sex.", label = "km-sex"), sep = "\n")
+cat(knitr::kable(ecog_show, format = "latex", booktabs = TRUE, longtable = FALSE, row.names = FALSE, caption = "Kaplan-Meier summary by grouped ECOG performance status.", label = "km-ecog"), sep = "\n")
+cat(knitr::kable(age_show, format = "latex", booktabs = TRUE, longtable = FALSE, row.names = FALSE, caption = "Kaplan-Meier summary by age group.", label = "km-age"), sep = "\n")
+```
+
+Median survival was `r km_sex_f$median_ci` days in women and `r km_sex_m$median_ci` days in men. The log-rank test for sex gave p `r fmt_p_phrase(lr_sex$p_value)`. ECOG groups showed a graded separation of the survival curves (log-rank p `r fmt_p_phrase(lr_ecog$p_value)`). The age-group log-rank test gave p `r fmt_p_phrase(lr_age$p_value)`.
+
+```{r fig-km-sex, fig.cap="Kaplan-Meier curves by sex, with 95% confidence intervals and numbers at risk."}
+knitr::include_graphics("outputs/figures/km_by_sex.png")
+```
+
+```{r fig-km-ecog, fig.cap="Kaplan-Meier curves by grouped ECOG performance status."}
+knitr::include_graphics("outputs/figures/km_by_ecog.png")
+```
+
+```{r fig-km-age, fig.cap="Kaplan-Meier curves by age group."}
+knitr::include_graphics("outputs/figures/km_by_age_group.png")
+```
+
+```{r logrank-table, results='asis'}
+lr_show <- logrank |>
+  transmute(Comparison = comparison, `Chi-square` = sprintf("%.2f", chisq), df = df, `p-value` = p_formatted)
+show_table(lr_show, "Log-rank tests comparing survival curves between groups.")
+```
+
+## Characteristics associated with survival time
+
+```{r uni-table, results='asis'}
+uni_show <- uni |>
+  mutate(
+    Term = dplyr::recode(
+      term,
+      age_10 = "Per 10 years",
+      sex_labelFemale = "Female vs male",
+      `age_group60-69 years` = "60-69 vs <60 years",
+      `age_group>=70 years` = ">=70 vs <60 years",
+      `ecog_groupECOG 1` = "ECOG 1 vs ECOG 0",
+      `ecog_groupECOG 2+` = "ECOG 2+ vs ECOG 0",
+      karno_md_10 = "Per 10 points",
+      karno_pt_10 = "Per 10 points",
+      wt_loss_5 = "Per 5 lb",
+      meal_100 = "Per 100 kcal"
+    )
+  ) |>
+  transmute(
+    Model = model,
+    Term = Term,
+    N = n,
+    Deaths = n_events,
+    `HR (95% CI)` = hr_ci,
+    `p-value` = p_formatted
+  )
+show_table(uni_show, "Univariable Cox models. Each model uses available cases for that covariate.")
+```
+
+```{r fig-uni, fig.cap="Univariable hazard ratios with 95% confidence intervals."}
+knitr::include_graphics("outputs/figures/cox_forest_univariable.png")
+```
+
+In univariable models, female sex, better performance status, and higher Karnofsky scores were associated with a lower hazard of death. Older age was associated with a higher hazard. The univariable association for weight loss and meal calories should be read with the missing-data counts in mind, particularly for meal calories.
+
+```{r multi-table, results='asis'}
+multi_show <- cox_report |>
+  transmute(
+    Characteristic = label,
+    `Unadjusted HR (95% CI)` = uni_hr_ci,
+    `Unadjusted p` = uni_p_formatted,
+    `Adjusted HR (95% CI)` = adj_hr_ci,
+    `Adjusted p` = adj_p_formatted
+  )
+show_table(
+  multi_show,
+  "Primary Cox model on complete cases, with unadjusted estimates from the same patients. Reference categories are male sex and ECOG 0."
+)
+```
+
+The primary model included `r fit_sum$n[1]` patients and `r fit_sum$n_events[1]` deaths. The adjusted hazard ratio was `r age_hr$hr_ci` for each additional 10 years of age (p `r fmt_p_phrase(age_hr$p_value)`), `r sex_hr$hr_ci` for female versus male sex (p `r fmt_p_phrase(sex_hr$p_value)`), `r ecog1_hr$hr_ci` for ECOG 1 versus ECOG 0 (p `r fmt_p_phrase(ecog1_hr$p_value)`), `r ecog2_hr$hr_ci` for ECOG 2+ versus ECOG 0 (p `r fmt_p_phrase(ecog2_hr$p_value)`), and `r wt_hr$hr_ci` for each additional 5 pounds of weight loss (p `r fmt_p_phrase(wt_hr$p_value)`). The likelihood-ratio test for the model was p `r fmt_p_phrase(fit_sum$lr_p[1])`. Concordance was `r fmt_num(conc$concordance, 3)` (SE `r fmt_num(conc$concordance_se, 3)`).
+
+```{r fig-forest, fig.cap="Adjusted hazard ratios from the primary multivariable Cox model."}
+knitr::include_graphics("outputs/figures/cox_forest_multivariable.png")
+```
+
+In the sensitivity model that replaced ECOG with physician Karnofsky score, a higher Karnofsky score remained associated with a lower hazard. That model is a check on the performance-status specification; it is not a second primary analysis.
+
+```{r sens-table, results='asis'}
+sens_show <- sens |>
+  transmute(Term = term, `HR (95% CI)` = hr_ci, `p-value` = p_formatted)
+show_table(sens_show, "Sensitivity Cox model using physician Karnofsky score in place of ECOG.")
+```
+
+## Model assumptions and diagnostics
+
+```{r zph-table, results='asis'}
+zph_show <- zph |>
+  transmute(Term = term, `Chi-square` = sprintf("%.2f", chisq), df = df, `p-value` = p_formatted)
+show_table(zph_show, "Grambsch-Therneau proportional hazards tests based on scaled Schoenfeld residuals.")
+```
+
+`r decision$remedy` The global test p-value was `r fmt_p(decision$global_ph_p)`. The sex term had the smallest term-specific p-value (`r fmt_p(decision$sex_ph_p)`), which is above the pre-specified 5% threshold. A Cox model stratified by sex was therefore examined as a sensitivity analysis. In that model, the hazard ratio for ECOG 2+ versus ECOG 0 was `r sprintf('%.2f (%.2f--%.2f)', sex_strat_ecog2$estimate, sex_strat_ecog2$conf_low, sex_strat_ecog2$conf_high)`, close to the primary-model estimate. The primary model is retained because the formal test did not reject proportional hazards. A non-significant test does not prove that the hazards are exactly proportional.
+
+```{r fig-schoenfeld, fig.cap="Scaled Schoenfeld residuals against transformed time for each coefficient in the primary Cox model."}
+knitr::include_graphics("outputs/figures/cox_schoenfeld_residuals.png")
+```
+
+Martingale residual plots for age and weight loss were used to judge whether a linear term was adequate. The smooths are descriptive: with this sample size they can wander in regions with few observations, and they do not by themselves prove linearity.
+
+```{r fig-martingale, fig.cap="Martingale residuals against age and against weight loss, from models omitting the plotted covariate.", out.width="48%", fig.show='hold'}
+knitr::include_graphics(c(
+  "outputs/figures/cox_martingale_age.png",
+  "outputs/figures/cox_martingale_wt_loss.png"
+))
+```
+
+The dfbeta screen flagged `r influence$n_flagged` patients with at least one coefficient change larger than `r fmt_num(influence$threshold_2_over_sqrt_n, 3)` in absolute value. The largest absolute dfbeta was `r fmt_num(decision$max_abs_dfbeta, 3)`. No complete case was removed on the basis of this screen.
+
+```{r fig-dfbeta, fig.cap="Dfbeta values for each coefficient in the primary Cox model."}
+knitr::include_graphics("outputs/figures/cox_dfbeta.png")
+```
+
+```{r fig-deviance, fig.cap="Deviance residuals from the primary Cox model."}
+knitr::include_graphics("outputs/figures/cox_deviance_residuals.png")
+```
+
+## Agreement with the Python replication
+
+```{r python-compare, results='asis'}
+if (is.null(comparison)) {
+  cat("The Python comparison table was not available when this report was rendered.\n")
+} else {
+  comp_show <- comparison |>
+    transmute(
+      Quantity = quantity,
+      R = sprintf("%.4f", r_value),
+      Python = sprintf("%.4f", python_value),
+      `Absolute difference` = sprintf("%.4f", absolute_difference)
+    )
+  print(show_table(comp_show, "Comparison of selected R and Python estimates."))
+}
+```
+
+The Python `lifelines` implementation recovered the same median survival and hazard ratios, apart from small numerical differences. Agreement across languages supports the numerical results; it does not remove the design limitations of the teaching dataset.
+
+# Discussion
+
+In this cohort of patients with advanced lung cancer, survival probability fell substantially during the first year of follow-up. The overall median survival was `r km_overall$median_days` days. Women had longer survival than men, and survival was shorter at worse ECOG performance status. These descriptive patterns were supported by log-rank tests and remained visible after adjustment in the Cox model.
+
+The adjusted hazard ratio for female sex was `r sex_hr$hr_ci`. The adjusted hazard ratio for ECOG 2+ compared with ECOG 0 was `r ecog2_hr$hr_ci`. After adjustment, the confidence intervals for age and weight loss both included 1. Weight loss was not associated with the hazard of death in this complete-case analysis, either before or after adjustment. A hazard ratio describes a relative difference in the instantaneous rate of death among patients still alive and under observation; it is not a ratio of median survival times, and it is not a causal effect.
+
+The concordance of `r fmt_num(conc$concordance, 3)` indicates modest discrimination. That is consistent with a small set of baseline clinical variables and with the difficulty of predicting the exact ordering of death times in advanced cancer. Concordance is not a measure of calibration, and this project did not develop a clinical prediction tool.
+
+The proportional hazards assessment is part of the interpretation of the Cox model. `r decision$remedy` The sex Schoenfeld test was the closest to the 5% threshold (p `r fmt_p(decision$sex_ph_p)`). Stratifying by sex left the ECOG associations essentially unchanged, which supports the main adjusted findings. Where hazards are not proportional, a single hazard ratio is an average over follow-up and can hide a changing association.
+
+The relevance to epidemiological modelling is methodological. Studies of mortality predictors, including work of the kind described by CEMA on COVID-19 mortality and child mortality, require explicit event definitions, censoring rules, Kaplan-Meier description, regression for adjusted associations, and checks of model assumptions. This project practises that workflow. The numerical findings should not be transferred to Kenyan patients, to COVID-19, or to child mortality.
+
+# Limitations
+
+- The data are a public teaching extract from a North Central Cancer Treatment Group lung cancer study. They are not a random sample of a current population, and they are not Kenyan data.
+- The sample is modest (`r prep$n_raw` patients), so confidence intervals are wide and subgroup curves are unstable in the tail.
+- Right censoring is assumed to be independent of the risk of death given the observed covariates. The dataset does not contain enough information to prove that assumption.
+- Complete-case analysis excluded patients with missing ECOG or weight loss from the primary Cox model. Meal calories were omitted because of missingness. If missingness depends on prognosis, estimates may be biased.
+- ECOG scores were grouped, which improves stability and loses detail.
+- Performance scores, weight loss, and related clinical measures are correlated. Adjusted hazard ratios depend on which of these variables are included.
+- The Cox model estimates associations. Treatment, histology, stage detail, and comorbidity are not available here, so residual confounding is likely.
+- Proportional hazards tests have limited power and are sensitive to the chosen time transform. A non-significant test does not prove that hazards are exactly proportional.
+- No external validation was attempted. The analysis is not a deployable prognostic model.
+
+# Conclusion
+
+Selected patient characteristics were related to time until death in the NCCTG lung cancer teaching dataset. Survival probability declined over follow-up, with a median of `r km_overall$median_ci[1]` days. Survival differed by sex and by ECOG performance status. In the primary Cox model, female sex was associated with a lower hazard of death and poorer ECOG status with a higher hazard, after adjustment for age and weight loss. The proportional hazards assessment is reported with the Schoenfeld tests and, where required, with a stratified or time-varying alternative. The workflow is suitable for transparent survival analysis of health outcomes; the estimates themselves apply only to this teaching cohort.
+
+# References
+
+Center for Epidemiological Modelling and Analysis, University of Nairobi. Statistical modelling. https://cema-africa.uonbi.ac.ke/epidemiology-economics/statistical-modelling
+
+Cox DR. Regression models and life-tables. *Journal of the Royal Statistical Society: Series B*. 1972;34(2):187-220.
+
+Grambsch PM, Therneau TM. Proportional hazards tests and diagnostics based on weighted residuals. *Biometrika*. 1994;81(3):515-526.
+
+Kaplan EL, Meier P. Nonparametric estimation from incomplete observations. *Journal of the American Statistical Association*. 1958;53(282):457-481.
+
+Loprinzi CL, Laurie JA, Wieand HS, et al. Prospective evaluation of prognostic variables from patient-completed questionnaires. North Central Cancer Treatment Group. *Journal of Clinical Oncology*. 1994;12(3):601-607.
+
+Therneau TM. *A Package for Survival Analysis in R*. R package `survival`.
+
+Therneau TM, Grambsch PM. *Modeling Survival Data: Extending the Cox Model*. Springer; 2000.
+
+Davidson-Pilon C. lifelines: survival analysis in Python. *Journal of Open Source Software*. 2019;4(40):1317.
+
+# Session information
+
+```{r session}
+sessionInfo()
+```

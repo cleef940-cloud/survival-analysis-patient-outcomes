@@ -1,0 +1,12 @@
+variable,n_missing,pct_missing,n_observed
+patient_id,0,0,228
+inst,1,0.4,227
+time,0,0,228
+status,0,0,228
+age,0,0,228
+sex,0,0,228
+ph.ecog,1,0.4,227
+ph.karno,1,0.4,227
+pat.karno,3,1.3,225
+meal.cal,47,20.6,181
+wt.loss,14,6.1,214

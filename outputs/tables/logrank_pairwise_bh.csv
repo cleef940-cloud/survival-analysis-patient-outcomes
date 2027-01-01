@@ -1,0 +1,7 @@
+"comparison","group_a","group_b","p_value_bh","p_formatted"
+"ECOG","ECOG 1","ECOG 0",0.0629909490512577,"0.063"
+"ECOG","ECOG 2+","ECOG 0",8.99674227508488e-05,"<0.001"
+"ECOG","ECOG 2+","ECOG 1",0.00386577998763942,"0.004"
+"Age group","60-69 years","<60 years",0.551710406725071,"0.552"
+"Age group",">=70 years","<60 years",0.11081939893384,"0.111"
+"Age group",">=70 years","60-69 years",0.205698662543693,"0.206"

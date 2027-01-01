@@ -1,0 +1,2 @@
+"model","n","n_events","concordance","concordance_se","concordance_ci_low","concordance_ci_high"
+"Primary multivariable Cox model",213,151,0.646882352941176,0.0264010956909521,0.59513620538691,0.698628500495443
