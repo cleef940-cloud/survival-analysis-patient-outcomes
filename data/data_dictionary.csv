@@ -1,0 +1,16 @@
+variable,description,original_coding
+patient_id,Row identifier added for this analysis,1 to n
+inst,Institution code,Numeric institution identifier
+time,Follow-up time in days,Days from study entry to death or censoring
+status,Vital status at last follow-up,1 = censored; 2 = dead
+event,Analysis event indicator derived from status,1 = dead; 0 = censored
+age,Age in years,Years
+age_group,Age category used for stratified Kaplan-Meier curves,<60 years; 60-69 years; >=70 years
+sex,Sex recorded in the source data,1 = male; 2 = female
+sex_label,Sex label used in tables and figures,Male; Female
+ph.ecog,Physician-rated ECOG performance score,0 to 4; higher = worse function
+ecog_group,ECOG grouped for analysis because scores 3 and 4 are rare,ECOG 0; ECOG 1; ECOG 2+
+ph.karno,Physician-rated Karnofsky performance score,0-100; higher = better function
+pat.karno,Patient-rated Karnofsky performance score,0-100; higher = better function
+meal.cal,Calories consumed at meals,Calories
+wt.loss,Weight loss in the last six months,Pounds

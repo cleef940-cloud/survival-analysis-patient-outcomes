@@ -1,0 +1,4 @@
+"ecog_group","n","deaths","pct_dead","median_age","pct_female","median_wt_loss"
+"ECOG 0",63,37,58.7,61,42.9,4
+"ECOG 1",113,82,72.6,63,37.2,6
+"ECOG 2+",51,45,88.2,68,41.2,10.5

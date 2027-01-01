@@ -1,0 +1,7 @@
+step,n,n_deaths
+Patients in survival::lung,228,165
+Complete follow-up time and vital status,228,165
+Sex recorded (Kaplan-Meier by sex),228,165
+ECOG recorded (Kaplan-Meier by ECOG),227,164
+Age recorded (Kaplan-Meier by age group),228,165
+"Complete cases for primary Cox model (age, sex, ECOG, weight loss)",213,151
